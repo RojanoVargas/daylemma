@@ -17,21 +17,26 @@ const SignInForm = ({
 }) => {
 	const [email, setEmail] = useState("")
 	const [password, setPassword] = useState("")
+	const [error, setError] = useState("")
+	const [submitting, setSubmitting] = useState(false)
 
-	const handleSignIn = () => {
-		signInWithEmailAndPassword(auth, email, password)
-			.then(() => {
-				setIsAuthenticated(true)
-				onClose()
-			})
-			.catch((error) => {
-				console.error("Error signing in:", error)
-			})
+	const handleSignIn = async () => {
+		setError("")
+		setSubmitting(true)
+		try {
+			await signInWithEmailAndPassword(auth, email.trim(), password)
+			onClose()
+		} catch {
+			setError("Email or password is incorrect.")
+		} finally {
+			setSubmitting(false)
+		}
 	}
 
 	return (
 		<View style={styles.container}>
 			<Text style={[styles.title, customFontStyles]}>Sign In</Text>
+			{error ? <Text style={styles.error}>{error}</Text> : null}
 			<TextInput
 				placeholder="Email"
 				style={styles.input}
@@ -45,8 +50,8 @@ const SignInForm = ({
 				value={password}
 				onChangeText={setPassword}
 			/>
-			<TouchableOpacity style={styles.button} onPress={handleSignIn}>
-				<Text style={styles.buttonText}>Submit</Text>
+			<TouchableOpacity style={styles.button} onPress={handleSignIn} disabled={submitting}>
+				<Text style={styles.buttonText}>{submitting ? "Signing in…" : "Submit"}</Text>
 			</TouchableOpacity>
 			<Text style={styles.switchText} onPress={switchToSignUp}>
 				Don't have an account? Sign Up
@@ -103,6 +108,7 @@ const styles = StyleSheet.create({
 		textAlign: "center",
 		fontSize: 15
 	},
+	error: { color: "#8a1c1c", marginBottom: 12, textAlign: "center" },
 })
 
 export default SignInForm

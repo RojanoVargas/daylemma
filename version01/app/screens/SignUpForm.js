@@ -1,16 +1,9 @@
 import React, { useState } from "react"
 import { View, Text, TextInput, TouchableOpacity, StyleSheet } from "react-native"
-import { createUserWithEmailAndPassword } from "firebase/auth"
+import { createUserWithEmailAndPassword, deleteUser } from "firebase/auth"
 import { auth, db } from "../../config/firebaseConfig"
 import { isValidUsername } from "../../utils/usernameValidator"
-import {
-	collection,
-	query,
-	where,
-	getDocs,
-	doc,
-	setDoc,
-} from "firebase/firestore"
+import { doc, runTransaction } from "firebase/firestore"
 
 const SignUpForm = ({ onClose, switchToSignIn, setIsAuthenticated, customFontStyles }) => {
 	const [email, setEmail] = useState("")
@@ -19,46 +12,47 @@ const SignUpForm = ({ onClose, switchToSignIn, setIsAuthenticated, customFontSty
 	const [error, setError] = useState("")
 
 	const handleSignUp = async () => {
-		if (username.length > 8) {
+		const normalizedUsername = username.trim()
+		if (normalizedUsername.length > 8) {
 			setError("Username must be maximum 8 characters.")
 			return
 		}
 
-		if (username.length < 4) {
+		if (normalizedUsername.length < 4) {
 			setError("Username must be at least 4 characters.")
 			return
 		}
 
-		if (!isValidUsername(username)) {
+		if (!isValidUsername(normalizedUsername)) {
 			setError(
 				"Username contains inappropriate words. Please choose another one."
 			)
 			return
 		}
 
-		const usersRef = collection(db, "users")
-		const q = query(usersRef, where("username", "==", username))
-		const querySnapshot = await getDocs(q)
-
-		if (!querySnapshot.empty) {
-			setError("Username is already taken. Please choose another one.")
-			return
+		try {
+			await createUserWithEmailAndPassword(auth, email.trim(), password)
+			const user = auth.currentUser
+			if (!user) throw new Error("Account was created without a user")
+			try {
+				await runTransaction(db, async (transaction) => {
+					const usernameRef = doc(db, "usernames", normalizedUsername.toLowerCase())
+					if ((await transaction.get(usernameRef)).exists()) {
+						const taken = new Error("Username is already taken")
+						taken.code = "username-taken"
+						throw taken
+					}
+					transaction.set(usernameRef, { uid: user.uid })
+					transaction.set(doc(db, "users", user.uid), { username: normalizedUsername, email: email.trim() })
+				})
+			} catch (error) {
+				await deleteUser(user)
+				throw error
+			}
+			onClose()
+		} catch (error) {
+			setError(error.code === "username-taken" ? "Username is already taken. Please choose another one." : error.code === "auth/email-already-in-use" ? "That email is already registered." : "Could not create your account. Check your details and try again.")
 		}
-
-		createUserWithEmailAndPassword(auth, email, password)
-			.then(async () => {
-				// Save the username to the user's profile or database
-				// Assuming you have a users collection in Firestore
-				const user = auth.currentUser
-				const userRef = doc(db, "users", user.uid)
-				await setDoc(userRef, { username, email })
-
-				setIsAuthenticated(true)
-				onClose()
-			})
-			.catch((error) => {
-				console.error("Error signing up:", error)
-			})
 	}
 
 	return (
@@ -142,6 +136,7 @@ const styles = StyleSheet.create({
 		textAlign: "center",
 		fontSize: 15
 	},
+	error: { color: "#8a1c1c", marginBottom: 12, textAlign: "center" },
 })
 
 export default SignUpForm
